@@ -1,5 +1,7 @@
 # Alcovia assistant tools
 
+[Try the recorded walkthrough](https://pieby2.github.io/demo/) or open the [local interactive UI](http://127.0.0.1:8000/demo/) after startup. Run `python capture_demo.py` to refresh the hosted examples from an isolated test client.
+
 Run from the repository root with Python 3.11 and [uv](https://docs.astral.sh/uv/). No API keys or external services are needed.
 
 ```sh

@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 import contracts as c
@@ -115,6 +116,7 @@ def create_app(path=s.ROOT / "actions_log.jsonl"):
                 "invalid_request", "Check the calendar date, time and UTC offset."
             )
 
+    app.mount("/demo", StaticFiles(directory=s.ROOT / "docs", html=True), name="demo")
     return app
 
 
