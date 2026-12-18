@@ -5,3 +5,6 @@ __pycache__/
 actions_log.jsonl
 *.pyc
 .venv-assessment/
+.hypothesis/
+.coverage
+actions_log.jsonl.tmp

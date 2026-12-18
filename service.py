@@ -8,7 +8,8 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from contracts import require
+import faq
+from contracts import ToolError, require
 
 ROOT = Path(__file__).resolve().parent
 
@@ -33,7 +34,16 @@ PARENTS = index("parents", "parent_id")
 COACHES = index("coaches", "coach_id")
 ROADMAPS = index("roadmaps", "student_id")
 PROGRESS = load("progress_logs")
-FAQS = sorted(load("faqs"), key=lambda row: row["updated_at"])
+for entry in PROGRESS:
+    if "/" in entry["date"]:
+        entry["date"] = datetime.strptime(entry["date"], "%d/%m/%Y").date().isoformat()
+FAQS = load("faqs")
+
+
+def search_faqs(role, args):
+    return {"results": faq.search(FAQS, role, args.query)}
+
+
 DENIED = "This caller cannot access that record."
 
 
@@ -96,103 +106,6 @@ def get_progress(args):
     return {"entries": sorted(entries, key=lambda row: row["date"])}
 
 
-STOP = {
-    "a",
-    "an",
-    "the",
-    "how",
-    "is",
-    "are",
-    "can",
-    "do",
-    "does",
-    "i",
-    "my",
-    "we",
-    "you",
-    "to",
-    "for",
-    "in",
-    "on",
-    "of",
-    "what",
-    "when",
-    "where",
-    "about",
-    "please",
-    "tell",
-    "me",
-    "your",
-    "there",
-    "get",
-    "available",
-    "have",
-    "with",
-}
-ALIASES = {
-    "duration": "long",
-    "length": "long",
-    "minutes": "long",
-    "rescheduling": "reschedule",
-    "move": "reschedule",
-    "moving": "reschedule",
-    "postpone": "reschedule",
-    "rescheduled": "reschedule",
-    "programme": "program",
-    "paused": "pause",
-    "pausing": "pause",
-    "changing": "change",
-    "switch": "change",
-    "holidays": "break",
-    "holiday": "break",
-    "fees": "payment",
-    "pay": "payment",
-    "timings": "hours",
-    "privacy": "protected",
-    "escalate": "escalation",
-    "missed": "miss",
-    "misses": "miss",
-    "reschedules": "reschedule",
-    "refunds": "refund",
-    "returns": "refund",
-}
-
-
-def terms(text):
-    words = re.findall("[a-z0-9]+", text.casefold())
-    return {ALIASES.get(w, w.removesuffix("s")) for w in words if w not in STOP}
-
-
-def search_faqs(role, args):
-    # Filter first so a private entry can neither win nor suppress a public one.
-    latest = {
-        normalized(f["question"]): f
-        for f in FAQS
-        if f["audience"] == "all" or (role == "coach" and f["audience"] == "internal")
-    }
-    query = terms(args.query)
-    ranked = []
-    for faq in latest.values():
-        question = terms(faq["question"])
-        hits = query & question
-        if not hits or len(hits) * 2 < len(query):
-            continue
-        if len(query) > 1 and hits <= {
-            "mentor",
-            "session",
-            "program",
-            "coach",
-            "student",
-            "parent",
-            "discount",
-        }:
-            continue
-        score = len(hits) / len(query | question)
-        ranked.append((score, pick(faq, "faq_id question answer updated_at")))
-    ranked.sort(key=lambda pair: -pair[0])
-    return {"results": [row for _, row in ranked]}
-
-
 def start(row):
     return datetime.fromisoformat(row["start"])
 
@@ -231,7 +144,7 @@ class State:
 
     def reset(self):
         original = index("sessions", "session_id")
-        self.path.write_bytes(b"")
+        self.save_log(b"")
         self.sessions = original
         self.moves.clear()
 
@@ -242,6 +155,21 @@ class State:
             if event["at"][:7] == NOW.strftime("%Y-%m"):
                 self.moves[row["student_id"]] += 1
 
+    def save_log(self, entry):
+        # Replace the small assessment log atomically before updating memory.
+        pending = self.path.with_suffix(".jsonl.tmp")
+        try:
+            previous = self.path.read_bytes() if entry and self.path.exists() else b""
+            pending.write_bytes(previous + entry)
+            pending.replace(self.path)
+        except OSError as exc:
+            raise ToolError(
+                "invalid_request",
+                "Could not save changes. Check local storage before retrying.",
+            ) from exc
+        finally:
+            pending.unlink(missing_ok=True)
+
     def record(self, tool, call, args, result):
         event = {
             "tool": tool,
@@ -251,8 +179,7 @@ class State:
             "args": args,
             "data": result,
         }
-        with self.path.open("a", encoding="utf8") as log:
-            log.write(json.dumps(event) + "\n")
+        self.save_log((json.dumps(event) + "\n").encode("utf8"))
         self.apply(event)
         return result
 
@@ -277,7 +204,7 @@ def reschedule_session(state, call, ids, args):
     require(state.moves[sid] < 3, "Monthly reschedule limit reached.", "forbidden")
     require(
         re.fullmatch(
-            r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?",
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?",
             args.new_datetime,
         ),
         "Use an ISO 8601 date and time.",

@@ -285,3 +285,65 @@ def test_each_current_question_returns_its_own_answer_first(client):
     for question, row in latest.items():
         results = call(client, "C01", "search_faqs", query=question)["data"]["results"]
         assert results[0]["faq_id"] == row["faq_id"]
+
+
+def test_failed_storage_preserves_schedule(client, log, monkeypatch):
+    before = sessions(client, "P001", "ST001")
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(log), "replace", fail)
+    refused = move(client, "P001", "S001", "2026-12-28T09:00:00Z")
+    assert refused["error"]["code"] == "invalid_request"
+    assert sessions(client, "P001", "ST001") == before
+    assert not log.exists()
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("move session", "F017"),
+        ("mentor duration", "F004"),
+        ("winter holidays", "F016"),
+        ("refund for flights", None),
+        ("mentor salary", None),
+        ("retention discount", None),
+        ("sibling discount", "F015"),
+        ("escalation SLA", None),
+    ],
+)
+def test_faq_paraphrases(client, query, expected):
+    rows = call(client, "P001", "search_faqs", query=query)["data"]["results"]
+    assert (rows[0]["faq_id"] if rows else None) == expected
+
+
+def test_same_slot_concurrently(client, log):
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [
+            pool.submit(move, client, user, "S001", "2026-12-28T09:00:00Z")
+            for user in ["ST001", "P001"]
+        ]
+        assert sum(job.result()["ok"] for job in jobs) == 1
+    assert len(log.read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    "entry,day",
+    list(
+        zip(
+            [r for r in load("progress_logs") if "/" in r["date"]],
+            ["2026-12-17", "2026-12-07", "2026-11-09"],
+            strict=True,
+        )
+    ),
+)
+def test_mixed_dates(client, entry, day):
+    sid = entry["student_id"]
+    result = call(
+        client, sid, "get_progress", student_id=sid, **{"from": day, "to": day}
+    )
+    assert any(
+        r["log_id"] == entry["log_id"] and r["date"] == day
+        for r in result["data"]["entries"]
+    )

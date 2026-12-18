@@ -12,27 +12,29 @@ from service import ROOT, load
 
 def capture():
     examples = []
-    with TemporaryDirectory() as folder:
-        with TestClient(create_app(Path(folder) / "actions.jsonl")) as client:
-            for sample in load("sample_calls"):
-                name = sample["tool"]
-                request = sample["request"]
-                path = "/tools/" + name
-                refused = None
-                if name == "reschedule_session":
-                    other = {**request, "caller_id": "P001"}
-                    refused = client.post(path, json=other).json()
-                    assert refused["error"]["code"] == "forbidden"
-                result = client.post(path, json=request).json()
-                assert result["ok"]
-                examples.append(
-                    {
-                        "name": name,
-                        "request": request,
-                        "response": result,
-                        "refused": refused,
-                    }
-                )
+    with (
+        TemporaryDirectory() as folder,
+        TestClient(create_app(Path(folder) / "actions.jsonl")) as client,
+    ):
+        for sample in load("sample_calls"):
+            name = sample["tool"]
+            request = sample["request"]
+            path = "/tools/" + name
+            refused = None
+            if name == "reschedule_session":
+                other = {**request, "caller_id": "P001"}
+                refused = client.post(path, json=other).json()
+                assert refused["error"]["code"] == "forbidden"
+            result = client.post(path, json=request).json()
+            assert result["ok"]
+            examples.append(
+                {
+                    "name": name,
+                    "request": request,
+                    "response": result,
+                    "refused": refused,
+                }
+            )
     return examples
 
 
