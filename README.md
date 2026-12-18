@@ -1,40 +1,32 @@
-# Titanic Chatbot 🚢
+# Alcovia assistant tools
 
-A friendly chatbot that analyzes the Titanic dataset. Ask questions in plain English and get text answers and visual insights!
+Run from the repository root with Python 3.11 and [uv](https://docs.astral.sh/uv/). No API keys or external services are needed.
 
-## Features
-- **Natural Language Questions**: Ask things like "What percentage of passengers were male?"
-- **Visualizations**: Request plots like "Show me a histogram of passenger ages".
-- **Clean Interface**: Built with Streamlit for an intuitive chat experience.
-- **Agentic Backend**: Powered by FastAPI, LangChain, and Google Gemini.
+```sh
+uv run --no-project --with-requirements requirements.txt python -m uvicorn main:app
+```
 
-## Requirements
-- Python 3.9+ 
-- A Google Gemini API Key.
+With pip, install once with `python -m pip install -r requirements.txt`, then run `python -m uvicorn main:app`. Use one worker. Inspect [GET /tools](http://127.0.0.1:8000/tools) for schemas and guidance. POST JSON to `/tools/{name}`. Tool outcomes use HTTP 200 and the assignment's `ok` envelope.
 
-## Setup Instructions
+## Verify
 
-1. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+```sh
+uv run --no-project --with-requirements requirements.txt python -m pytest -q
+```
 
-2. **Add your API Key**:
-   Open the `.env` file and replace `your_api_key_here` with your actual Google Gemini API Key:
-   ```
-   GEMINI_API_KEY=your_actual_key
-   ```
+Start with **test_two_families_restart_and_reset**. P001 tries to move S005 and learns nothing about it. P014 moves it successfully. The test checks the schedule, one log entry, restart recovery and reset. Tests use temporary logs.
 
-3. **Run the Backend**:
-   In a terminal, run:
-   ```bash
-   uvicorn backend.main:app --reload --port 8000
-   ```
+## Decisions driven by the data
 
-4. **Run the Frontend**:
-   In a separate terminal, run:
-   ```bash
-   streamlit run frontend/app.py
-   ```
+| Finding | Behavior and test |
+|---|---|
+| Two Aaravs, siblings and a student with two parents | Check both sides of each relationship before matching names. Return every visible match. See `test_names_and_siblings`. |
+| S010 contains instructions in an internal note. S011 lacks a family summary. | Expose only family summaries to all roles, with null for missing text. Never substitute internal notes. See `test_no_private_notes`. |
+| S006 is stale, S007 uses UTC and S057 repeats | Compare instants against meta.json. Upcoming means future and scheduled. Past excludes cancellations. Unfiltered lists include them. Collapse identical IDs. See `test_clock_and_duplicates`. |
+| ST015 has no roadmap | Return not_found only after authorization. Missing and unrelated IDs both yield forbidden. |
+| FAQ versions disagree | Filter internal entries to coaches, then keep the newest per question. Rank by keyword overlap and return an empty list without a supported match. See `test_faq_visibility_and_freshness`. |
+| F017 and winter break | Require 12 hours before the original start. Count three successful moves per student per IST request month across callers, starting at zero. Keep S068 visible but reject slots overlapping Dec 30–Jan 3 inclusive. See `test_notice_boundary`, `test_quota_shared_by_family` and `test_winter_break`. |
 
-6. Open `http://localhost:8501` in your browser and start chatting!
+Only active students' future scheduled bookings can move. Require an explicit offset and reject student or mentor overlaps. Adjacent slots are valid. A process lock serializes checks, appends and reset. Successful actions append to local `actions_log.jsonl`. No notifications are sent. POST `/reset` empties the log and restores source data.
+
+**Trust boundary.** The calling app authenticates the supplied identity. Keep this assessment service local. Reset is unrestricted for the test runner, and the log can contain private feedback.

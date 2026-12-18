@@ -1,6 +1,7 @@
-.env
+.venv/
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+actions_log.jsonl
 *.pyc
-backend/static/*.png
-backend/static/*.jpg
-.DS_Store
+.venv-assessment/
